@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+server.err.log
+server.out.log
+server.pid
+browser-check.png
+*-browser-check.png
+data/*.sqlite3*
+models/*.onnx

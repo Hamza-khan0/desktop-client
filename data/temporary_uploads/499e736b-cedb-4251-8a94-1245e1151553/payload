@@ -1,0 +1,2039 @@
+# Gesture-Based Cross-Device File Transfer
+## MVP Product and System Architecture
+
+**Document status:** MVP architecture  
+**Primary platform:** Windows  
+**Purpose:** Proof of concept  
+**Core experience:** Grab a file from one computer using a hand gesture, walk to another enrolled computer, and release the file there. The system identifies the person carrying the file so multiple people can transfer files simultaneously without mixing transfers.
+
+---
+
+# 1. Product Vision
+
+The application creates a **virtual hand-based clipboard** that follows a person between enrolled devices.
+
+A user should be able to:
+
+1. Stand in front of a computer running the application.
+2. Move their hand in the air.
+3. See a visible virtual cursor follow their hand.
+4. Position the cursor over a file.
+5. Perform a pinch or grab gesture.
+6. Have the system recognize the user’s face.
+7. Associate the selected file with that user.
+8. Walk to another computer running the application.
+9. Be recognized by the second computer.
+10. See that the system knows they are holding a file.
+11. Open their hand or release the pinch.
+12. Drop and download the correct file onto the second computer.
+
+The experience should feel as though the user has physically picked up a digital object and carried it to another device.
+
+---
+
+# 2. MVP Objective
+
+The MVP must prove the following technical hypothesis:
+
+> A person can pick up a file using a hand gesture on one computer and release it on another computer, while the system preserves the correct user-file association during simultaneous multi-user transfers.
+
+The MVP does not need production-grade security, perfect cross-platform compatibility, advanced encryption, anti-spoofing, or enterprise permissions.
+
+The goal is to validate the interaction.
+
+---
+
+# 3. Finalized MVP Scope
+
+## 3.1 Included
+
+The first MVP will support:
+
+- Two or more Windows computers.
+- Two or more enrolled users.
+- Webcam-based hand tracking.
+- A visible virtual hand cursor.
+- Pinch or grab gesture detection.
+- Release gesture detection.
+- Facial recognition using stored face embeddings.
+- File selection from Windows Explorer or the desktop.
+- Temporary upload of the selected file.
+- A user-specific holding session.
+- Real-time synchronization between devices.
+- Recognition of the same user on another device.
+- File download and placement on the receiving computer.
+- Simultaneous transfers by multiple users.
+- Prevention of file mixing through user-specific holding sessions.
+- Basic desktop overlay showing cursor, identity, and held file.
+- Temporary file expiration and cleanup.
+
+## 3.2 Excluded from the First MVP
+
+The following are deliberately postponed:
+
+- Eye tracking.
+- Custom CNN, transformer, or large gesture model.
+- Mobile applications.
+- macOS and Linux support.
+- iOS support.
+- Full peer-to-peer transfer.
+- Production-grade encryption architecture.
+- Facial anti-spoofing and liveness detection.
+- Enterprise access control.
+- Device group permissions.
+- Large organization directory integration.
+- Microsoft Entra ID or Active Directory integration.
+- Audit compliance.
+- Advanced drag-and-drop into arbitrary applications.
+- Throwing files through spatial gestures.
+- Voice commands.
+- Multiple files held by one person.
+- Offline transfer.
+- Internet-wide device discovery.
+- Production-grade installer and auto-update system.
+
+---
+
+# 4. Primary User Experience
+
+## 4.1 Grab Flow
+
+1. The desktop client continuously reads webcam frames.
+2. The hand tracker identifies hand landmarks.
+3. Hand movement is mapped to screen coordinates.
+4. A visible overlay cursor follows the user’s hand.
+5. The user places the cursor over a file.
+6. The user performs a pinch or grab gesture.
+7. The gesture engine confirms that the gesture is intentional.
+8. The desktop integration layer identifies the file under the virtual cursor.
+9. The face recognition service identifies the person.
+10. The client uploads the file to temporary storage.
+11. The backend creates a unique holding session.
+12. The holding session is associated with:
+    - the recognized user,
+    - the selected file,
+    - the source device,
+    - a unique holding-session ID.
+13. All enrolled clients are notified that this user is holding a file.
+14. The source overlay displays the held file.
+
+## 4.2 Carry Flow
+
+The file is not literally tracked through physical space.
+
+Instead, the backend stores a temporary state:
+
+```text
+User Hamza is holding presentation.pptx
+```
+
+When the user leaves the source camera, the holding state remains active until:
+
+- the file is released,
+- the session expires,
+- the user cancels the transfer,
+- or the transfer fails.
+
+## 4.3 Drop Flow
+
+1. The user stands in front of another enrolled computer.
+2. The receiving webcam detects a face.
+3. The face embedding is compared with enrolled user embeddings.
+4. The receiving device recognizes the user.
+5. The client asks the backend whether this user has an active holding session.
+6. The backend returns the correct holding session.
+7. The overlay displays the held file near the virtual cursor.
+8. The user moves the cursor to the desired drop area.
+9. The user releases the pinch or opens their hand.
+10. The receiving client requests the file.
+11. The file is downloaded from temporary storage.
+12. The file is written to the target directory.
+13. The holding session is marked as completed.
+14. The backend notifies all clients that the user is no longer holding the file.
+15. The temporary file is deleted immediately or queued for cleanup.
+
+---
+
+# 5. Multi-User Scenario
+
+The architecture must support simultaneous users.
+
+Example:
+
+- User A grabs `presentation.pptx`.
+- User D grabs `financial-report.xlsx`.
+- User A walks to Computer C.
+- User D walks to Computer B.
+- Both users release their files at approximately the same time.
+
+The system must ensure:
+
+```text
+User A -> presentation.pptx -> Computer C
+User D -> financial-report.xlsx -> Computer B
+```
+
+The files must not be routed based only on nearby devices, timing, network order, or the most recent upload.
+
+They are routed through identity-linked holding sessions.
+
+---
+
+# 6. Core Design Principle
+
+The application does not treat the file as belonging to a source computer.
+
+It treats the file as temporarily attached to a user.
+
+Conceptually:
+
+```text
+Hamza
+└── Holding: presentation.pptx
+
+Ali
+└── Holding: financial-report.xlsx
+
+Sara
+└── Holding: logo.png
+```
+
+Any enrolled receiving device can ask:
+
+```text
+Who is standing in front of this camera?
+```
+
+After recognizing the user, it asks:
+
+```text
+Is this user currently holding a file?
+```
+
+This design separates:
+
+- identity,
+- file state,
+- source device,
+- receiving device,
+- and the physical gesture.
+
+---
+
+# 7. High-Level Architecture
+
+```mermaid
+flowchart LR
+    U[User] --> CAM[Webcam]
+    CAM --> HT[Hand Tracking]
+    CAM --> FR[Face Recognition]
+
+    HT --> GE[Gesture Engine]
+    HT --> VC[Virtual Cursor]
+
+    VC --> FI[File Identification]
+    GE --> FI
+
+    FR --> IM[Identity Manager]
+    FI --> CM[Client Session Manager]
+    IM --> CM
+
+    CM --> API[FastAPI Backend]
+    API --> REDIS[(Redis)]
+    API --> DB[(PostgreSQL)]
+    API --> STORAGE[(Temporary Object Storage)]
+
+    API --> WS[WebSocket Gateway]
+    WS --> RC[Receiving Desktop Client]
+
+    RC --> RFR[Receiving Face Recognition]
+    RFR --> API
+    RC --> DL[File Download and Drop]
+    STORAGE --> DL
+```
+
+---
+
+# 8. Recommended Technology Stack
+
+## 8.1 Desktop Client
+
+### Language
+
+**Python 3.11 or 3.12**
+
+Why:
+
+- Strong computer vision ecosystem.
+- Fast MVP development.
+- Easy webcam access.
+- Good Windows automation libraries.
+- Easy FastAPI integration.
+- Mature support for MediaPipe and InsightFace.
+
+A future production version may move performance-critical components to:
+
+- Rust,
+- C++,
+- or C#.
+
+## 8.2 Desktop GUI and Overlay
+
+**PySide6**
+
+Responsibilities:
+
+- Transparent always-on-top overlay.
+- Virtual cursor rendering.
+- Held-file icon.
+- User identity indicator.
+- Connection status.
+- System tray controls.
+- Enrollment screen.
+- Start and stop camera controls.
+- Error notifications.
+
+## 8.3 Hand Tracking
+
+**MediaPipe Hands**
+
+Outputs:
+
+- 21 hand landmarks.
+- Handedness.
+- Finger positions.
+- Palm orientation.
+- Landmark confidence.
+
+Expected MVP performance:
+
+- Approximately 20–60 FPS depending on webcam resolution and hardware.
+- CPU execution should be sufficient for the proof of concept.
+
+## 8.4 Gesture Recognition
+
+Start with a rule-based gesture engine.
+
+Recommended gestures:
+
+| Gesture | Meaning |
+|---|---|
+| Open hand | Hover or ready |
+| Thumb-index pinch | Grab or hold |
+| Pinch release | Drop |
+| Closed fist | Optional alternative hold |
+| Palm away or cancel gesture | Cancel transfer |
+
+A custom neural network is not required for the first MVP.
+
+Later, a small multilayer perceptron can classify gestures from normalized hand landmarks.
+
+## 8.5 Face Detection and Recognition
+
+Recommended library:
+
+**InsightFace**
+
+Recommended model family:
+
+- ArcFace-compatible face embedding model.
+- Lightweight detector such as SCRFD or YuNet.
+
+Face recognition process:
+
+1. Detect face.
+2. Align face.
+3. Generate embedding.
+4. Compare against stored embeddings.
+5. Select the highest similarity score above a threshold.
+
+The system performs identification against a small office user set, not millions of identities.
+
+This should make recognition feel nearly instantaneous on modern hardware.
+
+## 8.6 Virtual Cursor
+
+The application should use a custom overlay cursor rather than immediately controlling the operating system cursor.
+
+Benefits:
+
+- Lower risk of interfering with the user’s normal mouse.
+- Easy visual feedback.
+- Easier debugging.
+- Can display gesture state.
+- Can show the held file.
+- Allows smoothing without changing OS input.
+
+Useful libraries:
+
+- PySide6 for rendering.
+- NumPy for coordinate calculations.
+- Optional `pynput` or Win32 APIs for later system interactions.
+
+## 8.7 Windows Desktop Integration
+
+Possible tools:
+
+- `pywin32`
+- Windows UI Automation
+- `uiautomation`
+- `comtypes`
+- Windows Shell APIs
+- Explorer selection APIs
+
+The MVP should initially support files in:
+
+- Windows Explorer,
+- or the desktop.
+
+The simplest reliable interaction is:
+
+1. User hovers virtual cursor over a file.
+2. The application maps the cursor position to the relevant Explorer or desktop item.
+3. The file path is retrieved through Windows APIs.
+
+A fallback MVP option is to require the file to be selected first, then use the pinch gesture to grab the current selection.
+
+## 8.8 Backend
+
+**FastAPI**
+
+Responsibilities:
+
+- User enrollment APIs.
+- Device registration.
+- Face metadata access.
+- Holding session creation.
+- Holding session lookup.
+- Transfer lifecycle management.
+- Temporary upload authorization.
+- WebSocket connections.
+- Session expiration.
+- Multi-user coordination.
+
+## 8.9 Real-Time Communication
+
+**WebSockets**
+
+Used for:
+
+- Holding-session creation events.
+- Holding-session updates.
+- Transfer completion.
+- Session cancellation.
+- Device presence.
+- User recognition events.
+- Receiving-client notifications.
+
+For multiple backend instances later:
+
+- Redis Pub/Sub,
+- or Redis Streams.
+
+## 8.10 Temporary Session Storage
+
+**Redis**
+
+Redis stores fast-expiring state such as:
+
+```json
+{
+  "holding_session_id": "hold_93a7f",
+  "user_id": "user_hamza",
+  "file_id": "file_2188",
+  "file_name": "presentation.pptx",
+  "source_device_id": "device_pc_01",
+  "status": "holding",
+  "created_at": "2026-07-16T09:30:10+05:00",
+  "expires_at": "2026-07-16T09:35:10+05:00"
+}
+```
+
+Redis is appropriate because holding sessions are:
+
+- short-lived,
+- frequently read,
+- frequently updated,
+- and naturally expire.
+
+## 8.11 Permanent Metadata Database
+
+**PostgreSQL**
+
+Stores:
+
+- users,
+- devices,
+- face embedding references,
+- transfer records,
+- file metadata,
+- enrollment information,
+- transfer history,
+- optional logs.
+
+For the smallest local proof of concept, SQLite could temporarily replace PostgreSQL. PostgreSQL is preferred when multiple devices connect to one backend.
+
+## 8.12 Temporary File Storage
+
+Recommended MVP choices:
+
+- Supabase Storage,
+- AWS S3,
+- Azure Blob Storage,
+- MinIO,
+- or a shared backend folder for a local-network proof of concept.
+
+For the fastest local MVP:
+
+**MinIO or a backend-managed upload directory**
+
+For an internet-accessible MVP:
+
+**Supabase Storage or S3-compatible storage**
+
+Files should be temporary and deleted after:
+
+- successful transfer,
+- cancellation,
+- or expiration.
+
+## 8.13 Deployment
+
+For a local-office proof of concept:
+
+- Backend on one laptop or desktop.
+- PostgreSQL and Redis in Docker.
+- Optional MinIO in Docker.
+- All clients connect over the same Wi-Fi or LAN.
+
+For a remote demonstration:
+
+- FastAPI deployed on a cloud server.
+- Managed PostgreSQL.
+- Managed Redis.
+- S3-compatible object storage.
+- HTTPS and secure WebSockets.
+
+---
+
+# 9. System Components
+
+## 9.1 Camera Manager
+
+Responsibilities:
+
+- Open webcam.
+- Capture frames.
+- Resize frames.
+- Control frame rate.
+- Send frames to hand and face pipelines.
+- Handle camera loss.
+- Expose latest frame timestamp.
+
+## 9.2 Hand Tracking Service
+
+Responsibilities:
+
+- Detect one or more hands.
+- Return normalized landmarks.
+- Determine dominant hand.
+- Estimate palm orientation.
+- Smooth landmark movement.
+- Transform camera coordinates into display coordinates.
+
+## 9.3 Gesture Engine
+
+Responsibilities:
+
+- Detect open hand.
+- Detect pinch start.
+- Detect pinch hold.
+- Detect pinch release.
+- Prevent accidental rapid triggers.
+- Maintain gesture state.
+- Apply confidence and duration thresholds.
+
+Suggested debounce rules:
+
+- Pinch must remain active for 150–300 ms before grab.
+- Release must remain active for 150–300 ms before drop.
+- A cooldown should follow each completed action.
+- Lost-hand frames should not immediately cancel a holding session.
+
+## 9.4 Cursor Mapping Engine
+
+Responsibilities:
+
+- Map hand coordinates to screen coordinates.
+- Apply smoothing.
+- Apply dead zones.
+- Handle mirrored webcam view.
+- Constrain cursor to active monitor.
+- Support calibration.
+
+Suggested smoothing:
+
+```text
+smoothed_position =
+alpha * current_position
++ (1 - alpha) * previous_position
+```
+
+## 9.5 Overlay Renderer
+
+Responsibilities:
+
+- Draw virtual cursor.
+- Show hover state.
+- Show pinch state.
+- Show recognized user.
+- Show held file.
+- Show upload progress.
+- Show download progress.
+- Show errors.
+- Show drop target.
+
+## 9.6 Face Recognition Service
+
+Responsibilities:
+
+- Detect faces.
+- Select the active face.
+- Create face embedding.
+- Compare with enrolled embeddings.
+- Return user ID and confidence.
+- Cache recent identity.
+- Avoid recognizing a face from scratch on every frame.
+
+Suggested optimization:
+
+- Run hand tracking frequently.
+- Run face recognition less frequently, such as 3–10 times per second.
+- Cache the recognized user for a short interval.
+- Revalidate when the face changes or confidence drops.
+
+## 9.7 Identity Manager
+
+Responsibilities:
+
+- Maintain currently recognized user.
+- Track confidence.
+- Associate gesture actor with face identity.
+- Prevent one person’s hand from being associated with another nearby face.
+- Request re-identification when uncertain.
+
+For the MVP, assume only one active person directly in front of each webcam.
+
+## 9.8 File Identification Service
+
+Responsibilities:
+
+- Determine the file under the virtual cursor.
+- Retrieve the absolute file path.
+- Confirm the file exists.
+- Confirm it is readable.
+- Extract metadata:
+    - name,
+    - size,
+    - type,
+    - extension,
+    - last modified time.
+
+First implementation options:
+
+### Option A: Selected-file MVP
+
+The user first selects a file in Explorer and then pinches anywhere inside the Explorer window.
+
+Advantages:
+
+- Fastest to implement.
+- Reliable.
+- Easy to demo.
+
+### Option B: True hover selection
+
+The virtual cursor position is mapped to an Explorer item and the corresponding path is resolved.
+
+Advantages:
+
+- Closer to the final product vision.
+
+Disadvantages:
+
+- More Windows UI Automation work.
+- More edge cases.
+
+Recommended approach:
+
+Build Option A first, then add Option B.
+
+## 9.9 Holding Session Manager
+
+Responsibilities:
+
+- Create a holding session.
+- Associate user and file.
+- Store session in Redis.
+- Enforce one active file per user for the MVP.
+- Track upload state.
+- Expose current holding state.
+- Expire inactive sessions.
+- Complete or cancel sessions.
+
+## 9.10 Upload Manager
+
+Responsibilities:
+
+- Upload file.
+- Report progress.
+- Retry temporary failures.
+- Generate file checksum.
+- Save storage key.
+- Notify backend when upload completes.
+
+## 9.11 Download and Drop Manager
+
+Responsibilities:
+
+- Request the active file for the recognized user.
+- Download the file.
+- Verify checksum.
+- Select destination directory.
+- Handle duplicate file names.
+- Write file safely.
+- Mark transfer completed.
+
+Default MVP destination:
+
+- Desktop,
+- Downloads,
+- or a configurable “GestureDrop” folder.
+
+Advanced spatial dropping into arbitrary Explorer folders can be added after the base flow works.
+
+## 9.12 WebSocket Client
+
+Responsibilities:
+
+- Connect to backend.
+- Register device.
+- Subscribe to transfer events.
+- Reconnect after network loss.
+- Receive holding-session updates.
+- Notify UI immediately.
+
+---
+
+# 10. Backend Service Architecture
+
+```mermaid
+flowchart TB
+    CLIENTS[Desktop Clients] --> API[FastAPI REST API]
+    CLIENTS --> WSG[WebSocket Gateway]
+
+    API --> AUTH[Simple MVP Authentication]
+    API --> USERS[User Service]
+    API --> DEVICES[Device Service]
+    API --> HOLD[Holding Session Service]
+    API --> TRANSFER[Transfer Service]
+
+    HOLD --> REDIS[(Redis)]
+    USERS --> POSTGRES[(PostgreSQL)]
+    DEVICES --> POSTGRES
+    TRANSFER --> POSTGRES
+
+    TRANSFER --> STORAGE[(Temporary Object Storage)]
+
+    WSG --> PUBSUB[Redis Pub/Sub]
+    PUBSUB --> HOLD
+    PUBSUB --> TRANSFER
+```
+
+---
+
+# 11. Data Model
+
+## 11.1 User
+
+```text
+User
+- id
+- display_name
+- email or username
+- created_at
+- is_active
+```
+
+## 11.2 Face Embedding
+
+For a proof of concept, embeddings may be stored in PostgreSQL as arrays or binary data.
+
+```text
+FaceEmbedding
+- id
+- user_id
+- embedding
+- model_name
+- created_at
+- is_active
+```
+
+A better production architecture would store encrypted embeddings and stricter consent metadata.
+
+## 11.3 Device
+
+```text
+Device
+- id
+- device_name
+- hostname
+- operating_system
+- owner_or_location
+- last_seen_at
+- is_online
+- created_at
+```
+
+## 11.4 File Object
+
+```text
+FileObject
+- id
+- owner_user_id
+- original_name
+- storage_key
+- mime_type
+- extension
+- size_bytes
+- checksum
+- created_at
+- expires_at
+```
+
+## 11.5 Holding Session
+
+```text
+HoldingSession
+- id
+- user_id
+- file_object_id
+- source_device_id
+- destination_device_id
+- status
+- created_at
+- expires_at
+- completed_at
+```
+
+Possible statuses:
+
+```text
+CREATING
+UPLOADING
+HOLDING
+RECOGNIZED_ON_DESTINATION
+DOWNLOADING
+COMPLETED
+CANCELLED
+EXPIRED
+FAILED
+```
+
+## 11.6 Transfer Record
+
+```text
+TransferRecord
+- id
+- holding_session_id
+- source_device_id
+- destination_device_id
+- file_name
+- size_bytes
+- started_at
+- completed_at
+- status
+- error_message
+```
+
+---
+
+# 12. Redis Key Design
+
+Example keys:
+
+```text
+holding:user:{user_id}
+holding:session:{session_id}
+presence:device:{device_id}
+presence:user:{user_id}
+```
+
+Example value:
+
+```json
+{
+  "session_id": "hold_93a7f",
+  "user_id": "user_01",
+  "file_object_id": "file_2188",
+  "source_device_id": "pc_01",
+  "status": "HOLDING",
+  "expires_at": "2026-07-16T09:35:10+05:00"
+}
+```
+
+Set a TTL so abandoned sessions expire automatically.
+
+---
+
+# 13. API Design
+
+## 13.1 User Enrollment
+
+```http
+POST /api/users
+```
+
+Creates an MVP user.
+
+```http
+POST /api/users/{user_id}/face-embeddings
+```
+
+Stores a face embedding.
+
+```http
+GET /api/users/face-embeddings
+```
+
+Returns enrolled embeddings to an authorized enrolled device.
+
+For the local MVP, embeddings can also be synchronized through a local configuration file.
+
+## 13.2 Device Registration
+
+```http
+POST /api/devices/register
+```
+
+Example body:
+
+```json
+{
+  "device_name": "Office-PC-C",
+  "hostname": "OFFICE-PC-C",
+  "operating_system": "Windows 11"
+}
+```
+
+## 13.3 File Upload
+
+```http
+POST /api/files/initiate-upload
+```
+
+Returns an upload target or accepts direct multipart upload.
+
+```http
+POST /api/files/{file_id}/complete-upload
+```
+
+Marks upload complete.
+
+## 13.4 Holding Sessions
+
+```http
+POST /api/holding-sessions
+```
+
+Example body:
+
+```json
+{
+  "user_id": "user_hamza",
+  "file_id": "file_2188",
+  "source_device_id": "device_pc_01"
+}
+```
+
+```http
+GET /api/holding-sessions/by-user/{user_id}
+```
+
+Returns the active holding session for a recognized user.
+
+```http
+POST /api/holding-sessions/{session_id}/recognize-destination
+```
+
+Associates the currently recognized destination device.
+
+```http
+POST /api/holding-sessions/{session_id}/release
+```
+
+Begins download and drop.
+
+```http
+POST /api/holding-sessions/{session_id}/complete
+```
+
+Marks transfer complete.
+
+```http
+POST /api/holding-sessions/{session_id}/cancel
+```
+
+Cancels the session.
+
+## 13.5 File Download
+
+```http
+GET /api/files/{file_id}/download
+```
+
+Returns the file or a temporary download URL.
+
+---
+
+# 14. WebSocket Events
+
+## Client to Server
+
+```text
+device.connected
+device.heartbeat
+user.recognized
+user.lost
+gesture.grab_started
+gesture.grab_confirmed
+gesture.release_started
+gesture.release_confirmed
+holding.cancelled
+transfer.completed
+transfer.failed
+```
+
+## Server to Client
+
+```text
+holding.created
+holding.uploading
+holding.ready
+holding.recognized_on_device
+holding.cancelled
+holding.expired
+transfer.download_started
+transfer.progress
+transfer.completed
+transfer.failed
+```
+
+Example event:
+
+```json
+{
+  "event": "holding.ready",
+  "data": {
+    "session_id": "hold_93a7f",
+    "user_id": "user_hamza",
+    "file_name": "presentation.pptx",
+    "size_bytes": 4281120
+  }
+}
+```
+
+---
+
+# 15. Holding Session State Machine
+
+```mermaid
+stateDiagram-v2
+    [*] --> CREATING
+    CREATING --> UPLOADING
+    UPLOADING --> HOLDING
+    HOLDING --> RECOGNIZED_ON_DESTINATION
+    RECOGNIZED_ON_DESTINATION --> DOWNLOADING
+    DOWNLOADING --> COMPLETED
+    COMPLETED --> [*]
+
+    CREATING --> FAILED
+    UPLOADING --> FAILED
+    HOLDING --> CANCELLED
+    HOLDING --> EXPIRED
+    RECOGNIZED_ON_DESTINATION --> CANCELLED
+    DOWNLOADING --> FAILED
+
+    FAILED --> [*]
+    CANCELLED --> [*]
+    EXPIRED --> [*]
+```
+
+---
+
+# 16. Detailed Sequence: Grab
+
+```mermaid
+sequenceDiagram
+    actor User
+    participant Camera
+    participant Hand as Hand Tracker
+    participant Face as Face Recognizer
+    participant Client
+    participant Backend
+    participant Storage
+    participant Redis
+
+    User->>Camera: Moves hand over selected file
+    Camera->>Hand: Video frames
+    Hand->>Client: Cursor coordinates and pinch detected
+    Camera->>Face: Face frame
+    Face->>Client: Recognized user ID
+    Client->>Client: Resolve selected file path
+    Client->>Backend: Initiate upload
+    Backend-->>Client: File ID and upload target
+    Client->>Storage: Upload file
+    Storage-->>Client: Upload complete
+    Client->>Backend: Create holding session
+    Backend->>Redis: Store user-specific holding state
+    Backend-->>Client: Holding session ready
+    Client-->>User: Display held-file overlay
+```
+
+---
+
+# 17. Detailed Sequence: Drop
+
+```mermaid
+sequenceDiagram
+    actor User
+    participant Camera
+    participant Face as Face Recognizer
+    participant Client
+    participant Backend
+    participant Redis
+    participant Storage
+    participant FileSystem
+
+    User->>Camera: Appears at receiving PC
+    Camera->>Face: Video frame
+    Face->>Client: Recognized user ID
+    Client->>Backend: Query active holding session
+    Backend->>Redis: Lookup holding:user:{user_id}
+    Redis-->>Backend: Active session
+    Backend-->>Client: File metadata
+    Client-->>User: Show held-file overlay
+    User->>Client: Release gesture
+    Client->>Backend: Release holding session on this device
+    Backend-->>Client: Download authorization
+    Client->>Storage: Download file
+    Storage-->>Client: File bytes
+    Client->>FileSystem: Save file to destination
+    Client->>Backend: Mark transfer completed
+    Backend->>Redis: Delete holding session
+    Client-->>User: Show transfer complete
+```
+
+---
+
+# 18. Simultaneous Transfer Handling
+
+Each user has a separate active holding key.
+
+Example:
+
+```text
+holding:user:hamza -> hold_session_A
+holding:user:ali   -> hold_session_D
+```
+
+When Computer C recognizes Hamza:
+
+```text
+GET holding:user:hamza
+```
+
+When Computer B recognizes Ali:
+
+```text
+GET holding:user:ali
+```
+
+The destination is selected by the combination of:
+
+- recognized user ID,
+- active holding-session ID,
+- receiving device ID,
+- and explicit release gesture.
+
+The system must never retrieve “the most recent holding session” globally.
+
+It must always retrieve the active session for the recognized user.
+
+---
+
+# 19. Face Recognition Strategy
+
+## 19.1 Enrollment
+
+Each user should enroll before the demonstration.
+
+Enrollment flow:
+
+1. Enter a display name.
+2. Capture several face images from slightly different angles.
+3. Generate embeddings.
+4. Average embeddings or store multiple embeddings.
+5. Associate embeddings with the user ID.
+6. Synchronize embeddings to enrolled clients.
+
+Recommended number of enrollment samples:
+
+- 5–20 images per user for the MVP.
+
+## 19.2 Recognition
+
+The client should:
+
+1. Detect the strongest face.
+2. Generate an embedding.
+3. Compare it against all enrolled users.
+4. Select the best match.
+5. Require a similarity threshold.
+6. Require stable recognition across several frames.
+7. Cache the user identity briefly.
+
+Example:
+
+```text
+Frame 1: Hamza, confidence 0.78
+Frame 2: Hamza, confidence 0.82
+Frame 3: Hamza, confidence 0.81
+Result: Confirm Hamza
+```
+
+## 19.3 Performance Optimization
+
+To keep recognition fast:
+
+- Use a small face database.
+- Preload embeddings into memory.
+- Use cosine similarity.
+- Run recognition on resized face crops.
+- Avoid running recognition on every full-resolution frame.
+- Cache recently recognized identity.
+- Use one face-recognition worker thread.
+
+## 19.4 MVP Assumption
+
+For the proof of concept:
+
+- One active user stands directly in front of each webcam.
+- The recognized face is assumed to be the person controlling the visible hand cursor.
+- Full face-hand association is postponed.
+
+---
+
+# 20. Hand Tracking and Cursor Mapping
+
+## 20.1 Landmark Source
+
+Use the index-finger tip or palm center as the cursor anchor.
+
+Possible landmark choices:
+
+- Index fingertip for precise pointing.
+- Palm center for stable movement.
+- Hybrid mapping:
+    - palm controls movement,
+    - thumb-index pinch controls grab.
+
+## 20.2 Calibration
+
+A calibration screen should ask the user to move their hand to:
+
+- top-left,
+- top-right,
+- bottom-left,
+- bottom-right.
+
+The system maps the hand’s camera-space movement range to the screen.
+
+## 20.3 Smoothing
+
+Raw hand coordinates will shake.
+
+Use:
+
+- exponential smoothing,
+- One Euro Filter,
+- or Kalman filtering.
+
+One Euro Filter is a strong choice for responsive cursor movement.
+
+## 20.4 Gesture Thresholds
+
+Pinch distance can be normalized by palm size:
+
+```text
+normalized_pinch_distance =
+distance(thumb_tip, index_tip)
+/
+distance(wrist, middle_finger_mcp)
+```
+
+This makes detection less dependent on hand-camera distance.
+
+---
+
+# 21. Desktop Interaction Strategy
+
+The hardest non-AI problem is resolving the intended file.
+
+## MVP Level 1: Current Selection
+
+The user selects a file using the mouse first.
+
+The gesture means:
+
+```text
+Grab the currently selected file.
+```
+
+This is the fastest reliable vertical slice.
+
+## MVP Level 2: Virtual Cursor Hover
+
+The virtual cursor moves over a visible file.
+
+The client uses Windows UI Automation to identify the UI element at the virtual cursor coordinates.
+
+The UI element is mapped to a file path.
+
+## MVP Level 3: Arbitrary Application Objects
+
+Future versions may support:
+
+- browser images,
+- text selections,
+- PowerPoint objects,
+- Photoshop layers,
+- Figma assets,
+- application windows.
+
+This requires application-specific adapters or accessibility integrations and is outside the first MVP.
+
+---
+
+# 22. File Storage Strategy
+
+## MVP Recommendation
+
+Use temporary cloud or local object storage.
+
+Workflow:
+
+1. Grab occurs.
+2. File uploads.
+3. Backend records storage key.
+4. User carries the holding state.
+5. Receiving device downloads file.
+6. File is deleted after completion.
+
+## Local Network Proof of Concept
+
+Simplest setup:
+
+```text
+Computer A
+    |
+    | upload
+    v
+Local FastAPI Server + Shared Storage
+    |
+    | download
+    v
+Computer B
+```
+
+This can run entirely inside one office network.
+
+## Future Hybrid Strategy
+
+Later:
+
+- Small files use temporary cloud storage.
+- Large files use peer-to-peer transfer where possible.
+- Cloud relay is used as fallback.
+
+---
+
+# 23. Suggested Project Structure
+
+```text
+gesture-transfer/
+├── desktop-client/
+│   ├── app.py
+│   ├── requirements.txt
+│   ├── config/
+│   │   ├── settings.py
+│   │   └── logging.py
+│   ├── camera/
+│   │   ├── camera_manager.py
+│   │   └── frame_bus.py
+│   ├── hand_tracking/
+│   │   ├── mediapipe_tracker.py
+│   │   ├── gesture_engine.py
+│   │   ├── filters.py
+│   │   └── calibration.py
+│   ├── face_recognition/
+│   │   ├── detector.py
+│   │   ├── embedder.py
+│   │   ├── matcher.py
+│   │   └── enrollment.py
+│   ├── cursor/
+│   │   ├── mapper.py
+│   │   ├── virtual_cursor.py
+│   │   └── overlay.py
+│   ├── desktop_integration/
+│   │   ├── explorer_selection.py
+│   │   ├── element_from_point.py
+│   │   └── drop_destination.py
+│   ├── transfer/
+│   │   ├── upload_manager.py
+│   │   ├── download_manager.py
+│   │   ├── holding_session.py
+│   │   └── checksum.py
+│   ├── networking/
+│   │   ├── api_client.py
+│   │   ├── websocket_client.py
+│   │   └── reconnect.py
+│   ├── ui/
+│   │   ├── enrollment_window.py
+│   │   ├── settings_window.py
+│   │   ├── tray_icon.py
+│   │   └── status_widgets.py
+│   └── tests/
+│
+├── backend/
+│   ├── app/
+│   │   ├── main.py
+│   │   ├── core/
+│   │   │   ├── config.py
+│   │   │   ├── database.py
+│   │   │   └── redis.py
+│   │   ├── api/
+│   │   │   ├── users.py
+│   │   │   ├── devices.py
+│   │   │   ├── files.py
+│   │   │   ├── holding_sessions.py
+│   │   │   └── websocket.py
+│   │   ├── models/
+│   │   │   ├── user.py
+│   │   │   ├── device.py
+│   │   │   ├── file_object.py
+│   │   │   ├── holding_session.py
+│   │   │   └── transfer_record.py
+│   │   ├── schemas/
+│   │   ├── services/
+│   │   │   ├── storage_service.py
+│   │   │   ├── holding_service.py
+│   │   │   ├── transfer_service.py
+│   │   │   └── event_service.py
+│   │   └── workers/
+│   │       └── cleanup_worker.py
+│   ├── migrations/
+│   ├── tests/
+│   ├── requirements.txt
+│   └── Dockerfile
+│
+├── infrastructure/
+│   ├── docker-compose.yml
+│   ├── postgres/
+│   ├── redis/
+│   └── minio/
+│
+├── docs/
+│   └── architecture.md
+│
+├── .env.example
+├── README.md
+└── LICENSE
+```
+
+---
+
+# 24. Recommended Python Packages
+
+## Desktop Client
+
+```text
+opencv-python
+mediapipe
+numpy
+PySide6
+insightface
+onnxruntime
+scikit-learn
+httpx
+websockets
+pydantic
+python-dotenv
+pywin32
+uiautomation
+watchdog
+```
+
+Optional:
+
+```text
+filterpy
+pynput
+pyautogui
+```
+
+## Backend
+
+```text
+fastapi
+uvicorn[standard]
+sqlalchemy
+alembic
+psycopg[binary]
+redis
+pydantic-settings
+python-multipart
+httpx
+websockets
+aiofiles
+boto3
+```
+
+Development and testing:
+
+```text
+pytest
+pytest-asyncio
+ruff
+mypy
+```
+
+---
+
+# 25. Docker Services
+
+Recommended `docker-compose` services:
+
+```text
+backend
+postgres
+redis
+minio
+```
+
+Optional:
+
+```text
+minio-console
+pgadmin
+```
+
+For the first local demonstration, the desktop clients can run directly in Python virtual environments while the backend services run in Docker.
+
+---
+
+# 26. Development Order
+
+## Phase 1: Camera and Hand Tracking
+
+Goal:
+
+- Open webcam.
+- Detect hand.
+- Display landmarks.
+- Maintain stable FPS.
+
+Success criterion:
+
+- Hand landmarks track reliably under normal office lighting.
+
+## Phase 2: Virtual Cursor
+
+Goal:
+
+- Map hand movement to screen coordinates.
+- Render visible cursor.
+- Add smoothing and calibration.
+
+Success criterion:
+
+- User can accurately move the virtual cursor across the screen.
+
+## Phase 3: Gesture Engine
+
+Goal:
+
+- Detect pinch start.
+- Detect hold.
+- Detect release.
+- Add debounce and cooldown.
+
+Success criterion:
+
+- Gestures work repeatedly without frequent accidental triggers.
+
+## Phase 4: Local File Grab
+
+Goal:
+
+- Select a file.
+- Pinch to capture the selected file path.
+- Show the file as held in the overlay.
+
+Success criterion:
+
+- The application reliably identifies and holds a selected file.
+
+## Phase 5: Face Enrollment and Recognition
+
+Goal:
+
+- Enroll two users.
+- Generate embeddings.
+- Recognize each user quickly.
+
+Success criterion:
+
+- The client consistently distinguishes both users.
+
+## Phase 6: Backend and Holding Sessions
+
+Goal:
+
+- Register users and devices.
+- Upload file.
+- Create user-linked holding session.
+- Store temporary state in Redis.
+
+Success criterion:
+
+- Backend can independently track one file for each enrolled user.
+
+## Phase 7: Second Computer Recognition
+
+Goal:
+
+- Run desktop client on second computer.
+- Recognize the incoming user.
+- Retrieve that user’s holding session.
+- Display the correct held file.
+
+Success criterion:
+
+- Computer B displays the correct file for the person standing in front of it.
+
+## Phase 8: Drop and Download
+
+Goal:
+
+- Release gesture initiates download.
+- Save file to receiving computer.
+- Complete the session.
+
+Success criterion:
+
+- File appears on the second computer and opens correctly.
+
+## Phase 9: Simultaneous Multi-User Demo
+
+Goal:
+
+- Two users grab separate files.
+- Move to different destination computers.
+- Release nearly simultaneously.
+
+Success criterion:
+
+- Each destination receives the correct file.
+
+## Phase 10: Polish
+
+Add:
+
+- transfer progress,
+- status overlay,
+- error messages,
+- cancellation,
+- expiration,
+- logs,
+- automatic reconnection,
+- smoother cursor behavior.
+
+---
+
+# 27. MVP Acceptance Criteria
+
+The MVP is successful when all of the following are demonstrated:
+
+1. At least two users can enroll.
+2. At least two Windows computers can register.
+3. Each client can recognize both users.
+4. A hand-controlled virtual cursor is visible.
+5. A pinch gesture can capture a selected file.
+6. The selected file is uploaded successfully.
+7. The backend creates a holding session linked to the recognized user.
+8. The second computer recognizes the same user.
+9. The second computer retrieves only that user’s active holding session.
+10. The release gesture downloads the file.
+11. The file is saved successfully.
+12. The holding session is completed and removed.
+13. Two users can perform the workflow simultaneously.
+14. No file is delivered to the wrong user or wrong destination.
+15. The demonstration does not require restarting the backend between transfers.
+
+---
+
+# 28. Test Scenarios
+
+## Test 1: Single User, Single Transfer
+
+- User A grabs File A from Computer 1.
+- User A moves to Computer 2.
+- User A releases File A.
+
+Expected:
+
+- File A appears on Computer 2.
+
+## Test 2: Two Users, Simultaneous Transfers
+
+- User A grabs File A.
+- User B grabs File B.
+- User A moves to Computer C.
+- User B moves to Computer D.
+- Both release.
+
+Expected:
+
+- Computer C receives File A.
+- Computer D receives File B.
+
+## Test 3: Wrong User Appears
+
+- User A holds File A.
+- User B appears at another computer.
+
+Expected:
+
+- File A is not displayed or released for User B.
+
+## Test 4: Session Expiration
+
+- User grabs a file.
+- User does not release it before TTL.
+
+Expected:
+
+- Session expires.
+- File becomes unavailable.
+- Temporary storage is cleaned.
+
+## Test 5: Network Interruption
+
+- User grabs a file.
+- Receiving client temporarily loses connection.
+
+Expected:
+
+- Client reconnects.
+- Active holding state is restored if still valid.
+
+## Test 6: Duplicate File Name
+
+- Receiving directory already contains the same file name.
+
+Expected:
+
+- Client creates a safe alternate name such as:
+  `presentation (1).pptx`.
+
+## Test 7: Recognition Confidence Too Low
+
+- Face is partially obscured or poorly lit.
+
+Expected:
+
+- Drop remains disabled.
+- UI asks user to face the camera.
+
+## Test 8: Accidental Gesture
+
+- User briefly pinches without holding long enough.
+
+Expected:
+
+- No file is grabbed.
+
+---
+
+# 29. Important Edge Cases for Later
+
+The following should be recorded but not allowed to delay the MVP:
+
+- Two faces visible at once.
+- One face controlling another person’s hand.
+- Similar-looking users.
+- Face recognition spoofing with photographs.
+- User wearing a mask.
+- User changing glasses or facial hair.
+- Multiple monitors.
+- Multiple active hands.
+- User wants to hold several files.
+- Large video files.
+- Slow internet.
+- Destination device goes offline.
+- File changes after upload.
+- File is deleted before upload completes.
+- Unsupported application object.
+- User releases over an invalid destination.
+- User walks out of the source camera before upload completes.
+- Two destination devices recognize the same user at once.
+- User is recognized at several nearby computers.
+- Webcam frame contains a person in the background.
+- Corporate data-loss prevention policies.
+- Malware or unsafe file transfer.
+- Unauthorized workstation access.
+- Biometric-data privacy and consent.
+
+---
+
+# 30. Security Position for the Proof of Concept
+
+Security is intentionally not the primary MVP goal.
+
+However, even the proof of concept should avoid obviously unsafe behavior.
+
+Minimum safeguards:
+
+- Enrolled devices only.
+- Enrolled users only.
+- Short session expiry.
+- Random unique session IDs.
+- Files stored temporarily.
+- Files removed after successful transfer.
+- Basic HTTPS when deployed remotely.
+- File-size limits.
+- No automatic execution of received files.
+- Save to a controlled destination folder.
+- Logs for debugging.
+
+Production security must later address:
+
+- biometric consent,
+- encrypted face embeddings,
+- liveness detection,
+- access control,
+- device trust,
+- end-to-end encryption,
+- file scanning,
+- organization policies,
+- audit records,
+- and regulatory compliance.
+
+---
+
+# 31. Why Eye Tracking Was Removed from the MVP
+
+Eye tracking was considered as a way to infer which object the user intended to grab.
+
+It was removed because:
+
+- Webcam gaze estimation is less precise than a visible cursor.
+- It introduces calibration problems.
+- It adds ambiguity.
+- It adds another model and data pipeline.
+- It is not necessary once the user can see and control a virtual cursor.
+
+The visible hand-controlled cursor gives the user direct feedback and removes the need for the system to guess intent.
+
+Eye tracking can remain a future supplementary signal.
+
+---
+
+# 32. Why a Heavy Neural Network Is Not Needed
+
+The first MVP can use:
+
+- MediaPipe for hand landmarks.
+- Rule-based gesture recognition.
+- InsightFace for facial embeddings.
+- Deterministic identity-to-session lookup.
+- Windows APIs for file resolution.
+
+The novelty lies in the complete interaction and distributed architecture, not in training a large model.
+
+A small custom model may later improve:
+
+- gesture robustness,
+- face-hand association,
+- intent prediction,
+- and unusual lighting performance.
+
+---
+
+# 33. Product Positioning
+
+The initial feature is gesture-based file transfer.
+
+The broader product direction could become:
+
+> A spatial interaction layer for moving digital content across devices.
+
+Possible future capabilities:
+
+- Move application windows between devices.
+- Gesture-controlled shared clipboard.
+- Throw files toward a nearby screen.
+- Transfer screenshots.
+- Move text selections.
+- Presentation control.
+- Conference-room content sharing.
+- Designer and editor workflows.
+- Touchless workstation control.
+- Collaboration between nearby users.
+
+The commercial value will depend on whether the interaction is:
+
+- faster,
+- more intuitive,
+- more memorable,
+- and reliable enough to replace conventional transfer workflows.
+
+---
+
+# 34. Recommended First Demonstration
+
+Use:
+
+- Two Windows laptops.
+- Two users.
+- One backend running on the same Wi-Fi.
+- Redis and PostgreSQL in Docker.
+- Local MinIO or backend storage.
+- A configured `GestureDrop` folder.
+- Selected-file capture before true hover capture.
+- Pinch to grab.
+- Release pinch to drop.
+
+Demonstration script:
+
+1. Hamza selects `presentation.pptx`.
+2. Hamza pinches and the overlay shows the file.
+3. Ali selects `report.xlsx`.
+4. Ali pinches and the overlay shows his file.
+5. Hamza walks to Computer C.
+6. Ali walks to Computer B.
+7. Each destination recognizes the correct user.
+8. Each overlay displays the correct held file.
+9. Both users release.
+10. Each computer receives the correct file.
+
+This demonstration proves the product’s central claim.
+
+---
+
+# 35. Final Architecture Decision Summary
+
+The finalized MVP architecture is:
+
+- **Python** for the desktop client and backend.
+- **PySide6** for the desktop GUI and transparent overlay.
+- **OpenCV** for webcam capture.
+- **MediaPipe Hands** for hand landmarks.
+- **Rule-based pinch detection** for grab and release.
+- **InsightFace/ArcFace embeddings** for fast user recognition.
+- **Windows UI Automation or selected-file capture** for file identification.
+- **FastAPI** for backend APIs.
+- **WebSockets** for real-time synchronization.
+- **Redis** for temporary user holding state.
+- **PostgreSQL** for permanent metadata.
+- **MinIO, Supabase Storage, or S3-compatible storage** for temporary files.
+- **Docker Compose** for backend infrastructure.
+- **User-linked holding sessions** to prevent simultaneous transfers from being mixed.
+- **Windows-first** implementation.
+- **Temporary storage transfer** for the MVP.
+- **Peer-to-peer transfer** postponed to a future version.
+- **One active held file per user** for the first implementation.
+- **Security hardening and advanced edge cases** postponed until after the proof of concept works.
+
+---
+
+# 36. Core Technical Rule
+
+Every transfer must follow this lookup:
+
+```text
+recognized user
+    ->
+active holding session for that exact user
+    ->
+file attached to that holding session
+    ->
+current receiving device
+    ->
+explicit release gesture
+```
+
+The system must never route files using only:
+
+- the latest uploaded file,
+- the nearest device,
+- the last active session,
+- the source device,
+- or gesture timing.
+
+Identity-linked session lookup is the mechanism that ensures the correct file reaches the correct destination during simultaneous use.
+
+---
+
+# 37. Next Implementation Deliverables
+
+The next engineering artifacts should be:
+
+1. Docker Compose file for FastAPI, PostgreSQL, Redis, and MinIO.
+2. Backend database models.
+3. Holding-session REST APIs.
+4. WebSocket event protocol.
+5. Face enrollment utility.
+6. Hand-tracking and virtual-cursor prototype.
+7. Pinch gesture state machine.
+8. Selected-file capture module.
+9. Upload and download managers.
+10. Two-computer integration test.
+11. Multi-user simultaneous-transfer test.
+12. Windows executable packaging.
+
+---
+
+# 38. Working Name Ideas
+
+Possible temporary project names:
+
+- HandCarry
+- AirGrab
+- PalmPort
+- GestureDrop
+- Carry
+- Spatial Clipboard
+- HandLink
+- AirTransfer
+- GrabDrop
+- PalmBridge
+
+A final name should be selected after the interaction is proven.
+
+---
+
+# 39. One-Sentence Definition
+
+> A Windows application that lets a recognized user grab a selected file with a hand gesture, carry its temporary cloud state between enrolled devices, and release it on another computer without confusing simultaneous transfers from other users.

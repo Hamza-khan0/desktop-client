@@ -1,0 +1,15 @@
+{
+  "actor_display_name": "hamza",
+  "actor_profile_id": "8f80ccf8-fc8e-4c11-990e-98c2c360cafa",
+  "content_type": "application/octet-stream",
+  "created_at": 1784378107.1675932,
+  "expires_at": 1784379007.1675932,
+  "id": "499e736b-cedb-4251-8a94-1245e1151553",
+  "original_name": "gesture_cross_device_file_transfer_mvp_architecture.md",
+  "sha256": "0f6cdac2c1d2c6a933037f4f9c00a48ce3eb8476c599e1378aeca75ffd5a40d0",
+  "size_bytes": 44389,
+  "source_device_id": "23bdda93-4765-513a-b835-06eb289e8be1",
+  "source_device_name": "LAPTOP-RNSHIRUD",
+  "status": "holding",
+  "storage_key": "499e736b-cedb-4251-8a94-1245e1151553/payload"
+}

@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Spatial Hand Tracker</title>
+  <link rel="stylesheet" href="/static/styles.css?v=3">
+</head>
+<body>
+  <header class="app-bar">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true"></span>
+      <div>
+        <h1>Spatial Hand Tracker</h1>
+        <p>Hands and identity pipeline</p>
+      </div>
+    </div>
+    <div class="connection">
+      <span id="status-dot" class="status-dot"></span>
+      <span id="status-label">Starting camera</span>
+      <strong id="fps-label">0.0 FPS</strong>
+    </div>
+  </header>
+
+  <main>
+    <section class="workspace">
+      <div class="video-stage">
+        <img id="video-stream" src="/api/stream" alt="Live webcam hand tracking output">
+        <div id="camera-error" class="camera-error" hidden></div>
+        <div class="stage-legend">
+          <span><i class="legend-landmark"></i>Landmarks</span>
+          <span><i class="legend-cursor"></i>Index fingertip</span>
+          <span><i class="legend-face"></i>Face identity</span>
+        </div>
+      </div>
+
+      <aside class="telemetry-panel">
+        <div class="panel-heading">
+          <div>
+            <p class="eyebrow">Live state</p>
+            <h2 id="gesture-state">No hand</h2>
+          </div>
+          <button id="reset-gesture" class="secondary-button" type="button">Reset state</button>
+        </div>
+
+        <div class="identity-status">
+          <div id="identity-avatar" class="identity-avatar">?</div>
+          <div class="identity-copy">
+            <span id="identity-state">Face model loading</span>
+            <strong id="identity-name">Unknown person</strong>
+          </div>
+          <div class="identity-score"><strong id="identity-score">--</strong><span>match</span></div>
+        </div>
+        <div class="face-runtime">
+          <span id="faces-value">0 faces</span>
+          <span id="face-latency">-- ms</span>
+        </div>
+
+        <div class="pinch-meter">
+          <div class="meter-label"><span>Normalized pinch</span><strong id="pinch-value">--</strong></div>
+          <div class="meter-track"><span id="pinch-fill"></span><i id="pinch-start-marker"></i><i id="pinch-release-marker"></i></div>
+          <div class="meter-scale"><span>Pinched</span><span>Released</span></div>
+        </div>
+
+        <dl class="telemetry-grid">
+          <div><dt>Hands</dt><dd id="hands-value">0</dd></div>
+          <div><dt>Hand</dt><dd id="handedness-value">--</dd></div>
+          <div><dt>Confidence</dt><dd id="confidence-value">--</dd></div>
+          <div><dt>Fingers open</dt><dd id="fingers-value">--</dd></div>
+          <div><dt>Palm</dt><dd id="orientation-value">--</dd></div>
+          <div><dt>Holding</dt><dd id="holding-value">No</dd></div>
+          <div class="wide"><dt>Index fingertip</dt><dd id="anchor-value">--</dd></div>
+          <div class="wide"><dt>Desktop-mapped cursor</dt><dd id="cursor-value">--</dd></div>
+        </dl>
+
+        <div class="event-log">
+          <div class="subheading"><h3>Gesture events</h3><span>Newest first</span></div>
+          <ol id="event-list"><li class="muted">Waiting for a gesture</li></ol>
+        </div>
+
+        <div class="calibration">
+          <div class="subheading"><h3>Four-corner calibration</h3><span id="calibration-status">0 / 4</span></div>
+          <p id="calibration-instruction">Maps the fingertip to desktop coordinates. It does not move the camera overlay.</p>
+          <div class="calibration-buttons">
+            <button data-corner="top_left">Top left</button>
+            <button data-corner="top_right">Top right</button>
+            <button data-corner="bottom_left">Bottom left</button>
+            <button data-corner="bottom_right">Bottom right</button>
+          </div>
+          <button id="reset-calibration" class="text-button" type="button">Reset calibration</button>
+        </div>
+      </aside>
+    </section>
+
+    <section class="identity-band">
+      <div class="controls-heading">
+        <div><p class="eyebrow">Local identity</p><h2>Profiles and holding state</h2></div>
+        <p id="identity-message">YuNet + SFace</p>
+      </div>
+      <div class="identity-tools">
+        <section class="identity-tool">
+          <div class="subheading"><h3>Enroll profile</h3><span id="enrollment-count">0 / 5</span></div>
+          <div class="inline-form">
+            <input id="profile-name" type="text" maxlength="80" autocomplete="off" placeholder="Display name" aria-label="Profile display name">
+            <button id="enroll-profile" class="primary-button" type="button">Enroll</button>
+          </div>
+          <div class="enrollment-progress"><span id="enrollment-progress"></span></div>
+          <p id="enrollment-message">Ready to enroll</p>
+        </section>
+
+        <section class="identity-tool">
+          <div class="subheading"><h3>Enrolled profiles</h3><span id="profile-count">0</span></div>
+          <ul id="profile-list" class="profile-list"><li class="muted">No profiles yet</li></ul>
+        </section>
+
+        <section class="identity-tool">
+          <div class="subheading"><h3>Object association</h3><span id="holding-profile">No identity</span></div>
+          <div class="inline-form">
+            <input id="object-label" type="text" maxlength="255" value="Selected object" aria-label="Object name">
+            <button id="stage-object" class="primary-button" type="button">Stage</button>
+          </div>
+          <div class="holding-readout"><span>Recognized holding</span><strong id="recognized-holding">None</strong></div>
+          <p id="holding-message">Ready</p>
+        </section>
+      </div>
+    </section>
+
+    <section class="controls-band">
+      <div class="controls-heading">
+        <div><p class="eyebrow">Pipeline parameters</p><h2>Tuning controls</h2></div>
+        <p id="save-status">Changes apply automatically</p>
+      </div>
+      <nav id="control-tabs" class="tabs" aria-label="Parameter groups"></nav>
+      <div id="control-panel" class="control-grid"></div>
+    </section>
+  </main>
+
+  <script src="/static/app.js?v=3"></script>
+</body>
+</html>
